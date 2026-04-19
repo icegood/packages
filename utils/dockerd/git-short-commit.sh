@@ -25,24 +25,23 @@ if [ -z "${GIT_DIR}" ]; then
 	error "Git clone directory not specified"
 fi
 
-clean_up() {
-	rm -rf "${GIT_DIR}"
-}
-trap clean_up EXIT
+GIT_URL="${GIT_URL#https://}"
+GIT_URL="${GIT_URL#http://}"
+GIT_URL="${GIT_URL#git@}"
+GIT_URL="${GIT_URL#github.com/}"
 
-git init --quiet "${GIT_DIR}"
-(
-	cd "${GIT_DIR}"
-	for PREFIX in "" "https://" "http://" "git@"; do
-		echo "Trying remote '${PREFIX}${GIT_URL}'" >&2
-		git remote add origin "${PREFIX}${GIT_URL}"
+OWNER_REPO="${GIT_URL%.git}"
+OWNER="${OWNER_REPO%%/*}"
+REPO="${OWNER_REPO##*/}"
 
-		if git fetch --depth 1 origin "${GIT_REF}"; then
-			git checkout --detach FETCH_HEAD --
-			git rev-parse --short=7 HEAD
-			break
-		fi
+GITHUB_API_URL="https://api.github.com/repos/${OWNER}/${REPO}/commits/${GIT_REF}"
 
-		git remote remove origin
-	done
-)
+echo "Fetching commit from '${GITHUB_API_URL}'" >&2
+
+COMMIT_HASH="$(curl -sSL "${GITHUB_API_URL}" | grep -o '"sha": *"[^"]*"' | head -1 | cut -d'"' -f4)"
+
+if [ -z "${COMMIT_HASH}" ]; then
+	error "Failed to fetch commit hash for ${GIT_REF}"
+fi
+
+printf '%s\n' "${COMMIT_HASH}" | cut -c1-7
