@@ -47,7 +47,7 @@ define Build/Prepare
 	$(Build/Prepare/Default)
 
 	$(CP) $(PKG_BUILD_DIR)/vendor.mod $(PKG_BUILD_DIR)/go.mod
-	$(SED) '/^tool /d' $(PKG_BUILD_DIR)/go.mod
+	$(SED) '/^tool (/,/^)/d; /^tool /d' $(PKG_BUILD_DIR)/go.mod
 
 	# Verify PKG_GIT_SHORT_COMMIT
 	( \
