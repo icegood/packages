@@ -137,6 +137,8 @@ start_service() {
   procd_append_param command --port "$port"
   #procd_set_param env TAILSCALED_TUN="userspace-networking"
   procd_append_param command --state "$state_file"
+  # do not buffer logs for upload: offline the buffer filled the 16M /tmp (Oct 2026)
+  procd_append_param command --no-logs-no-support
 
   procd_set_param respawn
   procd_set_param stdout "$std_out"
