@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=collectd
 PKG_VERSION:=5.12.0
-PKG_RELEASE:=56
+PKG_RELEASE:=58
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.bz2
 PKG_SOURCE_URL:=https://collectd.org/files/ \
@@ -361,6 +361,12 @@ define Package/collectd/install
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/collectd.init $(1)/etc/init.d/collectd
+
+	# stable disk IDs for the disk and smart plugins
+	$(INSTALL_DIR) $(1)/usr/libexec/collectd
+	$(INSTALL_BIN) ./files/exec-scripts/disk-id.sh $(1)/usr/libexec/collectd/
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/block
+	$(INSTALL_BIN) ./files/collectd.hotplug-block $(1)/etc/hotplug.d/block/30-collectd-diskid
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) files/collectd.uci $(1)/etc/config/collectd

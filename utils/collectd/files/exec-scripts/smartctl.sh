@@ -1,23 +1,44 @@
 #!/bin/sh
 # Feed smartctl data into collectd (multi-DS)
 # to integrate with exec plugin of collectd
+#
+#   smartctl.sh <disk ID | kernel name> [driver]
+#
+# The disk is reported under its stable ID from disk-id.sh (serial, WWN or
+# PARTUUID), so values stay with the disk when its kernel name (sda, sdb)
+# changes. The device is looked up again on every round: an unplugged disk
+# is skipped until it comes back. The smartctl driver comes from the map
+# unless given.
 
 HOSTNAME="${COLLECTD_HOSTNAME:-ice_nas_new}"
 INTERVAL="${COLLECTD_INTERVAL:-60}"
+DISKID=/usr/libexec/collectd/disk-id.sh
 
-DISK="$1"
-DRIVER="$2"
+NAME="$1"
+DRIVER_ARG="$2"
 
-if [ -z "$DISK" ]; then
-	echo "Usage: $0 <disk_device> [driver]" >&2
+if [ -z "$NAME" ]; then
+	echo "Usage: $0 <disk ID | disk_device> [driver]" >&2
 	exit 1
 fi
 
-SMART_ARGS="-j -A"
-[ -n "$DRIVER" ] && SMART_ARGS="$SMART_ARGS -d $DRIVER"
-
 while true; do
-	smartctl $SMART_ARGS "/dev/$DISK" 2>/dev/null | jq -r '
+	# "<kernel name> <id> <disk|part> <driver>"
+	set -- $($DISKID get "$NAME" 2>/dev/null)
+	if [ "$3" = disk ]; then
+		DEV=$1 ID=$2 DRIVER=${DRIVER_ARG:-$4}
+	elif [ -z "$1" ] && [ -b "/dev/$NAME" ]; then
+		# no map (disk-id.sh missing): old behaviour, kernel name
+		DEV=$NAME ID=$NAME DRIVER=$DRIVER_ARG
+	else
+		DEV=""
+	fi
+	[ "$DRIVER" = "-" ] && DRIVER=""
+
+	SMART_ARGS="-j -A"
+	[ -n "$DRIVER" ] && SMART_ARGS="$SMART_ARGS -d $DRIVER"
+
+	[ -n "$DEV" ] && smartctl $SMART_ARGS "/dev/$DEV" 2>/dev/null | jq -r '
 		.ata_smart_attributes.table[] |
 		.id as $id |
 		(("00" + ($id|tostring))[-3:]) as $id3 |
@@ -28,8 +49,8 @@ while true; do
 		(.thresh // "U") as $threshold |
 		(.raw.value // "U") as $raw |
 
-		"PUTVAL \"'$HOSTNAME'/smart-'${DISK}'/smart_attribute-ctl-" +
-		$id3 + "-" + $name + 
+		"PUTVAL \"'$HOSTNAME'/smart-'${ID}'/smart_attribute-ctl-" +
+		$id3 + "-" + $name +
 		"\" interval='$INTERVAL' N:" +
 		($current|tostring) + ":" +
 		($worst|tostring) + ":" +

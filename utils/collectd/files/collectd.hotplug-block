@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refresh collectd's stable disk IDs (disk-id.sh) when disks come and go.
+# Partitions of a new disk show up right after it: wait, then rebuild once.
+
+[ "$ACTION" = add ] || [ "$ACTION" = remove ] || exit 0
+[ -x /usr/libexec/collectd/disk-id.sh ] || exit 0
+
+(sleep 3; /usr/libexec/collectd/disk-id.sh update) >/dev/null 2>&1 &

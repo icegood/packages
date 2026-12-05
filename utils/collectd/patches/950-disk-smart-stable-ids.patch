@@ -1,0 +1,217 @@
+disk, smart: report devices by stable IDs instead of kernel names
+
+Kernel names (sda, sdb1) change when disks are plugged or unplugged, so
+statistics for one disk end up under another name. Map them to stable IDs
+(serial, WWN, or PARTUUID fallback; partitions as <disk id>-part<N>) read
+from /var/run/collectd-diskids, written by /usr/libexec/collectd/disk-id.sh
+on start and on block hotplug. The map is re-read when it changes, so no
+restart is needed. "Disk" entries match either the ID or the kernel name.
+
+diff --git a/src/disk.c b/src/disk.c
+index 1df9820..d9df4c6 100644
+--- a/src/disk.c
++++ b/src/disk.c
+@@ -26,6 +26,7 @@
+ #include "plugin.h"
+ #include "utils/common/common.h"
+ #include "utils/ignorelist/ignorelist.h"
++#include "utils_diskid.h"
+ 
+ #if HAVE_MACH_MACH_TYPES_H
+ #include <mach/mach_types.h>
+@@ -161,6 +162,7 @@ static const char *config_keys[] = {"Disk", "UseBSDName", "IgnoreSelected",
+ static int config_keys_num = STATIC_ARRAY_SIZE(config_keys);
+ 
+ static ignorelist_t *ignorelist;
++static int ignorelist_invert = 1;
+ 
+ static int disk_config(const char *key, const char *value) {
+   if (ignorelist == NULL)
+@@ -175,6 +177,7 @@ static int disk_config(const char *key, const char *value) {
+     if (IS_TRUE(value))
+       invert = 0;
+     ignorelist_set_invert(ignorelist, invert);
++    ignorelist_invert = invert;
+   } else if (strcasecmp("UseBSDName", key) == 0) {
+ #if HAVE_IOKIT_IOKITLIB_H
+     use_bsd_name = IS_TRUE(value);
+@@ -864,7 +867,8 @@ static int disk_read(void) {
+       continue;
+     }
+ 
+-    char *output_name = disk_name;
++    /* stable ID (serial-based) instead of the kernel name, see disk-id.sh */
++    char *output_name = (char *)diskid_get(disk_name);
+ 
+ #if HAVE_LIBUDEV_H
+     char *alt_name = NULL;
+@@ -876,7 +880,7 @@ static int disk_read(void) {
+     }
+ #endif
+ 
+-    if (ignorelist_match(ignorelist, output_name) != 0) {
++    if (diskid_ignored(ignorelist, ignorelist_invert, disk_name, output_name)) {
+ #if HAVE_LIBUDEV_H
+       /* release udev-based alternate name, if allocated */
+       sfree(alt_name);
+diff --git a/src/smart.c b/src/smart.c
+index d7991d7..c8c2280 100644
+--- a/src/smart.c
++++ b/src/smart.c
+@@ -32,6 +32,7 @@
+ #include "plugin.h"
+ #include "utils/common/common.h"
+ #include "utils/ignorelist/ignorelist.h"
++#include "utils_diskid.h"
+ 
+ #include <atasmart.h>
+ #include <libudev.h>
+@@ -71,6 +72,8 @@ static ignorelist_t *ignorelist, *ignorelist_by_serial;
+ static int ignore_sleep_mode;
+ static int use_serial;
+ static int invert_ignorelist;
++/* invert state of ignorelist (created inverted), unlike invert_ignorelist */
++static int ignorelist_selects = 1;
+ 
+ static int smart_config(const char *key, const char *value) {
+   if (ignorelist == NULL)
+@@ -85,6 +88,7 @@ static int smart_config(const char *key, const char *value) {
+     if (IS_TRUE(value))
+       invert_ignorelist = 0;
+     ignorelist_set_invert(ignorelist, invert_ignorelist);
++    ignorelist_selects = invert_ignorelist;
+   } else if (strcasecmp("IgnoreSleepMode", key) == 0) {
+     if (IS_TRUE(value))
+       ignore_sleep_mode = 1;
+@@ -543,16 +547,19 @@ static void smart_read_sata_disk(SkDisk *d, char const *name) {
+ 
+ static void smart_handle_disk(const char *dev, const char *serial) {
+   SkDisk *d = NULL;
+-  const char *name;
++  const char *name, *kname;
+   int err;
+ 
++  kname = strrchr(dev, '/');
++  if (!kname)
++    return;
++  kname++;
++
+   if (use_serial && serial) {
+     name = serial;
+   } else {
+-    name = strrchr(dev, '/');
+-    if (!name)
+-      return;
+-    name++;
++    /* stable ID (serial-based) instead of the kernel name, see disk-id.sh */
++    name = diskid_get(kname);
+   }
+ 
+   if (use_serial) {
+@@ -561,7 +568,7 @@ static void smart_handle_disk(const char *dev, const char *serial) {
+       return;
+     }
+   } else {
+-    if (ignorelist_match(ignorelist, name) != 0) {
++    if (diskid_ignored(ignorelist, ignorelist_selects, kname, name)) {
+       DEBUG("smart plugin: ignoring %s. Name = %s", dev, name);
+       return;
+     }
+diff --git a/src/utils_diskid.h b/src/utils_diskid.h
+new file mode 100644
+index 0000000..12eec87
+--- /dev/null
++++ b/src/utils_diskid.h
+@@ -0,0 +1,92 @@
++/**
++ * Stable disk IDs for the disk and smart plugins.
++ *
++ * Kernel names (sda, sdb1) change when disks are plugged or unplugged.
++ * /usr/libexec/collectd/disk-id.sh writes a map from kernel names to stable
++ * IDs into DISKID_MAP, one device per line:
++ *
++ *   <kernel name> <id> <disk|part> <smartctl driver>
++ *
++ * e.g. "sdb UFZNP01ZRAGMUQ disk sat" and "sdb1 UFZNP01ZRAGMUQ-part1 part sat".
++ * The file is rewritten (rename) on hotplug, so it is re-read whenever its
++ * inode or mtime changes. Devices missing from it keep their kernel name.
++ *
++ * Header-only: each plugin that includes it gets its own copy of the table.
++ * collectd runs a plugin's read callback in one thread at a time.
++ **/
++
++#ifndef UTILS_DISKID_H
++#define UTILS_DISKID_H 1
++
++#include "collectd.h"
++#include "utils/ignorelist/ignorelist.h"
++
++#include <sys/stat.h>
++
++#define DISKID_MAP "/var/run/collectd-diskids"
++#define DISKID_MAX 128
++
++struct diskid_entry {
++  char kname[32];
++  char id[DATA_MAX_NAME_LEN];
++};
++
++static struct diskid_entry diskid_tab[DISKID_MAX];
++static int diskid_count;
++static ino_t diskid_ino;
++static struct timespec diskid_mtime;
++
++static void diskid_reload(void) {
++  struct stat st;
++
++  if (stat(DISKID_MAP, &st) != 0) {
++    diskid_count = 0;
++    diskid_ino = 0;
++    return;
++  }
++  if (st.st_ino == diskid_ino && st.st_mtim.tv_sec == diskid_mtime.tv_sec &&
++      st.st_mtim.tv_nsec == diskid_mtime.tv_nsec)
++    return;
++
++  FILE *fh = fopen(DISKID_MAP, "r");
++  if (fh == NULL)
++    return;
++
++  char line[512];
++  int n = 0;
++  while (n < DISKID_MAX && fgets(line, sizeof(line), fh) != NULL) {
++    struct diskid_entry *e = &diskid_tab[n];
++    /* field widths: sizeof(kname) - 1, DATA_MAX_NAME_LEN (128) - 1 */
++    if (sscanf(line, "%31s %127s", e->kname, e->id) == 2)
++      n++;
++  }
++  fclose(fh);
++
++  diskid_count = n;
++  diskid_ino = st.st_ino;
++  diskid_mtime = st.st_mtim;
++}
++
++/* Stable ID of a kernel device name, or the name itself if it has none. */
++static const char *diskid_get(const char *kname) {
++  diskid_reload();
++  for (int i = 0; i < diskid_count; i++)
++    if (strcmp(diskid_tab[i].kname, kname) == 0)
++      return diskid_tab[i].id;
++  return kname;
++}
++
++/* ignorelist_match() for a device known by two names: a "Disk" entry may
++ * name either its stable ID or its kernel name (configs not migrated yet).
++ * invert != 0: list selects devices (default); 0: list ignores them
++ * (IgnoreSelected true). Returns non-zero if the device is to be ignored. */
++static int diskid_ignored(ignorelist_t *il, int invert, const char *kname,
++                          const char *id) {
++  int by_id = ignorelist_match(il, id);
++  if (strcmp(kname, id) == 0)
++    return by_id;
++  int by_kname = ignorelist_match(il, kname);
++  return invert ? (by_id && by_kname) : (by_id || by_kname);
++}
++
++#endif /* UTILS_DISKID_H */
