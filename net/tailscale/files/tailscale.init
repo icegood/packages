@@ -101,8 +101,6 @@ start_service() {
       ;;
   esac
 
-  procd_set_param env TS_DEBUG_FIREWALL_MODE="$fw_mode"
-
   case "$cfg_file" in
     */*) cfg_dir="${cfg_file%/*}" ;;
     *)
@@ -122,6 +120,8 @@ start_service() {
 
   procd_open_instance
   procd_set_param command /usr/sbin/tailscaled
+  # env must be set inside the instance; before procd_open_instance procd drops it
+  procd_set_param env TS_DEBUG_FIREWALL_MODE="$fw_mode"
 
   # Tailscaled's config file is loaded with --config. Some daemon-level settings
   # (for example --state and --port) are currently flag-only.
