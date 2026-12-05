@@ -40,6 +40,7 @@ define Package/tailscale
   SUBMENU:=VPN
   TITLE:=Zero config VPN
   URL:=https://tailscale.com
+  ABI_VERSION:=.ice
   DEPENDS:=$(GO_ARCH_DEPENDS) +ca-bundle +kmod-tun +jshn
   PROVIDES:=tailscaled
 endef

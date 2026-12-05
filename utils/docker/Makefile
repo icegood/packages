@@ -27,6 +27,7 @@ define Package/docker
   CATEGORY:=Utilities
   TITLE:=Docker Community Edition CLI
   URL:=https://www.docker.com/
+  ABI_VERSION:=.ice
   DEPENDS:=$(GO_ARCH_DEPENDS)
 endef
 

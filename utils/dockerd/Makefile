@@ -34,6 +34,7 @@ define Package/dockerd
   CATEGORY:=Utilities
   TITLE:=Docker Community Edition Daemon
   URL:=https://www.docker.com/
+  ABI_VERSION:=.ice
 
   DEPENDS:=$(GO_ARCH_DEPENDS) \
     +ca-certificates \
