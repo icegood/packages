@@ -11,10 +11,15 @@ PKG_NAME:=collectd
 PKG_VERSION:=5.12.0
 PKG_RELEASE:=58
 
-PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.bz2
-PKG_SOURCE_URL:=https://collectd.org/files/ \
-	https://github.com/collectd/collectd/releases/download/collectd-$(PKG_VERSION)
-PKG_HASH:=5bae043042c19c31f77eb8464e56a01a5454e0b39fa07cf7ad0f1bfc9c3a09d6
+PKG_SOURCE_PROTO:=git
+# local builds use git-src/collectd; consumers without it download this
+PKG_SOURCE_URL=$(ICE_GIT)/collectd.git
+PKG_SOURCE_DATE:=2026-12-06
+PKG_SOURCE_VERSION:=3ec8dbaacc36cde1bae8a3d9ed12c8a965d83cc3
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)~$(call version_abbrev,$(PKG_SOURCE_VERSION)).tar.zst
+PKG_MIRROR_HASH:=11d1fc18d0ac428d0fd8315dab244931f9ad1a35e8799b7a6fb039408e803c5b
+# only these carry own changes; other plugins keep stock names
+ICE_PACKAGES:=collectd collectd-mod-exec collectd-mod-rrdtool collectd-mod-sensors collectd-mod-smart
 
 PKG_FIXUP:=autoreconf
 PKG_REMOVE_FILES:=aclocal.m4 libltdl/aclocal.m4
@@ -234,7 +239,6 @@ $(call Package/collectd/Default)
 	  +libltdl \
 	  +jshn
   MENU:=1
-  ABI_VERSION:=.ice
 endef
 
 define Package/collectd/description
@@ -424,7 +428,7 @@ $(eval $(call BuildPlugin,dns,DNS traffic input,dns,+PACKAGE_collectd-mod-dns:li
 $(eval $(call BuildPlugin,email,email output,email,))
 $(eval $(call BuildPlugin,entropy,Entropy amount input,entropy,))
 $(eval $(call BuildPlugin,ethstat,Ethernet adapter statistics input,ethstat,))
-$(eval $(call BuildPlugin,exec,process exec input,exec,,.ice))
+$(eval $(call BuildPlugin,exec,process exec input,exec,))
 $(eval $(call BuildPlugin,filecount,file count input,filecount,))
 $(eval $(call BuildPlugin,fscache,file-system based caching framework input,fscache,))
 $(eval $(call BuildPlugin,interface,network interfaces input,interface,))
@@ -458,10 +462,10 @@ $(eval $(call BuildPlugin,powerdns,PowerDNS server status input,powerdns,))
 $(eval $(call BuildPlugin,processes,process status input,processes,+PACKAGE_collectd-mod-processes:libmnl))
 $(eval $(call BuildPlugin,protocols,network protocols input,protocols,))
 $(eval $(call BuildPlugin,routeros,MikroTik RouterOS input,routeros,+PACKAGE_collectd-mod-routeros:librouteros))
-$(eval $(call BuildPlugin,rrdtool,RRDtool output,rrdtool ./files/exec-scripts/rrd-tune.sh,+PACKAGE_collectd-mod-rrdtool:librrd1,.ice))
-$(eval $(call BuildPlugin,sensors,lm_sensors input,sensors,+PACKAGE_collectd-mod-sensors:lm-sensors,.ice))
+$(eval $(call BuildPlugin,rrdtool,RRDtool output,rrdtool ./files/exec-scripts/rrd-tune.sh,+PACKAGE_collectd-mod-rrdtool:librrd1))
+$(eval $(call BuildPlugin,sensors,lm_sensors input,sensors,+PACKAGE_collectd-mod-sensors:lm-sensors))
 $(eval $(call BuildPlugin,sqm,SQM/qdisc collection,./files/exec-scripts/sqm_collectd.sh,+PACKAGE_collectd-mod-sqm:collectd-mod-exec))
-$(eval $(call BuildPlugin,smart,smart input,smart ./files/exec-scripts/smartctl.sh,+PACKAGE_collectd-mod-smart:libatasmart,.ice))
+$(eval $(call BuildPlugin,smart,smart input,smart ./files/exec-scripts/smartctl.sh,+PACKAGE_collectd-mod-smart:libatasmart))
 $(eval $(call BuildPlugin,snmp,SNMP input,snmp,+PACKAGE_collectd-mod-snmp:libnetsnmp))
 $(eval $(call BuildPlugin,snmp6,snmp6 input,snmp6,))
 $(eval $(call BuildPlugin,statsd,statsd input,statsd,))
