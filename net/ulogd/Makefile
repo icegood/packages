@@ -9,14 +9,15 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ulogd
 PKG_VERSION:=2.0.9
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_SOURCE_PROTO:=git
-# not used as whole download step is skipped
+# local builds use git-src/ulogd; consumers without it download this
 PKG_SOURCE_URL=$(ICE_GIT)/ulogd.git
-PKG_SOURCE_DATE:=2025-12-28
-PKG_SOURCE_VERSION:=c9a4d4d5053b276c78df1c073b3bb41405b60e59
-PKG_HASH:=6664517399ebbbc92a37c5bb081b5c53
+PKG_SOURCE_DATE:=2026-04-03
+PKG_SOURCE_VERSION:=c70c1b8bfbcf7159107ae4924bfb1370e1db2a08
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)~$(call version_abbrev,$(PKG_SOURCE_VERSION)).tar.zst
+PKG_MIRROR_HASH:=2c52a1d6b2ce5405c985ac60ed22222192df36a44b6d4ea74d6e8162408e9c70
 
 PKG_MAINTAINER:=Alexandru Ardelean <ardeleanalex@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
