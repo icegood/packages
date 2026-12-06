@@ -38,7 +38,6 @@ define Package/mwan3
      +ucode-mod-socket \
      +ucode-mod-log
    TITLE:=Multiwan hotplug script with connection tracking support (ucode rtmon)
-   ABI_VERSION:=.ice
    MAINTAINER:=Florian Eckert <fe@dev.tdt.de>
 endef
 
